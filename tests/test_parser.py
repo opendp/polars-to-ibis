@@ -178,6 +178,13 @@ def test_cast_len(backend_name, values, expr):
         connection.disconnect()
 
 
+requires_quantile_ir = pytest.mark.skipif(
+    pl.__version__ == "1.41.2",
+    reason="This Polars release uses an unsupported quantile IR",
+)
+
+
+@requires_quantile_ir
 @pytest.mark.parametrize(
     "backend_name",
     ["duckdb", pytest.param("postgres", marks=pytest.mark.extra_install)],
@@ -185,8 +192,6 @@ def test_cast_len(backend_name, values, expr):
 @pytest.mark.parametrize("quantile", [0.0, 0.25, 0.5, 0.75, 1.0])
 @pytest.mark.parametrize("dtype", [pl.Float32, pl.Float64, pl.Int32])
 def test_nearest_quantile_uses_an_observed_value(backend_name, quantile, dtype):
-    if pl.__version__ == "1.41.2":
-        pytest.skip("This Polars release uses an unsupported quantile IR")
     frame = pl.DataFrame(
         {
             "cohort": ["odd"] * 4 + ["even"] * 4 + ["one"] * 2 + ["empty"] * 2,
@@ -211,3 +216,21 @@ def test_nearest_quantile_uses_an_observed_value(backend_name, quantile, dtype):
             assert actual.to_dict(as_series=False) == expected.to_dict(as_series=False)
     finally:
         connection.disconnect()
+
+
+@requires_quantile_ir
+@pytest.mark.parametrize(
+    ("dtype", "quantile", "error_type", "message"),
+    [
+        (pl.Float64, -0.01, ValueError, "Quantile must be between 0 and 1"),
+        (pl.Float64, 1.01, ValueError, "Quantile must be between 0 and 1"),
+        (pl.String, 0.5, TypeError, "Nearest quantile requires a numeric expression"),
+    ],
+)
+def test_nearest_quantile_rejects_unsupported_input(
+    dtype, quantile, error_type, message
+):
+    source = pl.LazyFrame(schema={"value": dtype})
+    query = source.select(pl.col("value").quantile(quantile, "nearest"))
+    with pytest.raises(error_type, match=message):
+        convert_polars_to_ibis(query, "measurements", backend=ibis.duckdb)
