@@ -7,6 +7,7 @@ import pytest
 from polars_to_ibis import convert_polars_to_ibis, scan_database
 from polars_to_ibis._parse import tags
 from polars_to_ibis._parse.table_handlers import update_polars_to_ibis
+from polars_to_ibis._serialize import serialize
 
 from .config_parser import BaseParserScenario, input_data, parser_scenarios
 from .utils import backend_names, exporters, get_connection
@@ -176,3 +177,28 @@ def test_cast_len(backend_name, values, expr):
         assert actual.schema == expected.schema
     finally:
         connection.disconnect()
+
+
+def test_cached_ir_with_distinct_arena_versions():
+    visits = pl.DataFrame({"group": ["a", "b", "a"], "visits": [1, 2, 3]})
+    connection = get_connection(visits, table_name="visits", backend=ibis.sqlite)
+    arena_versions = set()
+    try:
+        for _ in range(2):
+            query = (
+                visits.lazy()
+                .group_by("group")
+                .agg(pl.col("visits").sum())
+                .sort("group")
+            )
+            query.collect_schema()  # Retain a cached IR wrapper in Polars' serialization.
+            arena_versions.add(serialize(query)[tags.table.IR]["version"])
+
+            table = convert_polars_to_ibis(query, "visits", backend=ibis.sqlite)
+            assert connection.to_polars(table).to_dict(as_series=False) == {
+                "group": ["a", "b"],
+                "visits": [4, 2],
+            }
+    finally:
+        connection.disconnect()
+    assert len(arena_versions) == 2
