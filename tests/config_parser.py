@@ -879,9 +879,8 @@ parser_scenarios = [
         {"floats": [0.3], "ints": [3.0]},
         convert_errors={"polars==1.41.2": "Unsupported Function Quantile"},
         backend_errors={
-            "sqlite": "Compilation rule for 'Quantile' operation is not defined",
-            "mysql": "Compilation rule for 'Quantile' operation is not defined",
+            "sqlite": "Compilation rule for 'ArrayCollect' operation is not defined",
+            "mysql": "Compilation rule for 'ArrayCollect' operation is not defined",
         },
-        tolerance=0.5,
     ),
 ]
