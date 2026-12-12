@@ -189,6 +189,16 @@ def handle_std(payload: PolarsPlan):
             raise NotImplementedError(f"Unsupported {tags.value.STD}")
 
 
+def _nearest_quantile(values: ir.NumericValue, quantile: float) -> ir.NumericValue:
+    if not values.type().is_numeric():
+        raise TypeError("Nearest quantile requires a numeric expression")
+    # Polars rounds the zero-based rank among the sorted non-null values.
+    ordered = values.collect(order_by=values.asc(), where=values.notnull())
+    index = (((values.count() - 1) * quantile) + 0.5).floor().cast("int64")
+    dtype = "float32" if values.type().is_float32() else "float64"
+    return ordered[index].cast(dtype)
+
+
 @value_handler(tags.value.QUANTILE)
 def handle_quantile(payload: PolarsPlan):
     match payload:
@@ -205,7 +215,9 @@ def handle_quantile(payload: PolarsPlan):
             **extras_4,
         }:
             assert_no_extras(extras_1, extras_2, extras_3, extras_4)
-            return polars_expr_to_ibis_value(expr).quantile(quantile)
+            if not 0 <= quantile <= 1:
+                raise ValueError("Quantile must be between 0 and 1")
+            return polars_expr_to_ibis_value(expr).pipe(_nearest_quantile, quantile)
         case _:
             raise NotImplementedError(f"Unsupported {tags.value.QUANTILE}")
 
