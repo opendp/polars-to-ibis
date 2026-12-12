@@ -277,8 +277,10 @@ def handle_ir(
     backend: ibis.BaseBackend,
 ) -> ir.Table:
     match payload:
-        case {"dsl": dsl, "version": _version, **extras_1}:
+        case {"dsl": dsl, "version": _arena_version, **extras_1}:
             assert_no_extras(extras_1)
+            # Polars uses this counter to identify a cached IR arena. The
+            # serialized DSL remains valid across different arena versions.
             return update_polars_to_ibis(dsl, table=table, backend=backend)
         case _:
             raise NotImplementedError(f"Unsupported {tags.table.IR}")
