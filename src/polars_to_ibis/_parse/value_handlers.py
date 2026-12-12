@@ -375,6 +375,8 @@ def handle_binary_expr(payload: PolarsPlan):
                 "Modulus": mod,
                 "NotEq": ne,
                 "Eq": eq,
+                "NotEqValidity": lambda lhs, rhs: ~lhs.identical_to(rhs),
+                "EqValidity": lambda lhs, rhs: lhs.identical_to(rhs),
                 "Gt": gt,
                 "GtEq": ge,
                 "Lt": lt,

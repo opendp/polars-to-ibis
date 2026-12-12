@@ -50,6 +50,11 @@ input_data = {
         "num": [0.0, None, inf, math.nan],
         # The "nan" global is only for test assertions.
     },
+    "nullable_comparison": {
+        "row_id": [1, 2, 3, 4, 5, 6, 7],
+        "lhs": [0, 2, 2, 5, None, 7, None],
+        "rhs": [2, 2, 5, 2, None, None, 7],
+    },
     "weird_booleans": {
         "str": ["true", "false", "none"],
         "bool": [True, False, None],
@@ -92,6 +97,35 @@ MYSQL_INF = "inf can not be used with MySQL"
 MYSQL_SYNTAX = "You have an error in your SQL syntax"
 
 parser_scenarios = [
+    SQLParserScenario(
+        "nullable_comparison",
+        "SELECT row_id FROM lf WHERE lhs = rhs ORDER BY row_id",
+        {"row_id": [2]},
+    ),
+    SQLParserScenario(
+        "nullable_comparison",
+        "SELECT row_id FROM lf WHERE lhs IS DISTINCT FROM rhs ORDER BY row_id",
+        {"row_id": [1, 3, 4, 6, 7]},
+    ),
+    SQLParserScenario(
+        "nullable_comparison",
+        "SELECT row_id FROM lf WHERE lhs IS NOT DISTINCT FROM rhs ORDER BY row_id",
+        {"row_id": [2, 5]},
+    ),
+    SQLParserScenario(
+        "nullable_comparison",
+        "SELECT row_id FROM lf WHERE lhs <=> rhs ORDER BY row_id",
+        {"row_id": [2, 5]},
+    ),
+    SQLParserScenario(
+        "nullable_comparison",
+        "SELECT lhs <=> rhs AS same, lhs IS DISTINCT FROM rhs AS different "
+        "FROM lf ORDER BY row_id",
+        {
+            "same": [False, True, False, False, True, False, False],
+            "different": [True, False, True, True, False, True, True],
+        },
+    ),
     SQLParserScenario(
         "sorting",
         "FROM lf",
@@ -782,11 +816,6 @@ parser_scenarios = [
             "not_distinct_from_false": [False, True, False],
             "distinct_from_null": [True, True, False],
             "not_distinct_from_null": [False, False, True],
-        },
-        convert_errors={
-            # TODO: We could mask the problem by adding to the
-            # handle_binary_expr dict, but that won't handle nulls correctly.
-            "*": "NotEqValidity"
         },
     ),
     EvalParserScenario(
