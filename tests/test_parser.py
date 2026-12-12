@@ -176,3 +176,56 @@ def test_cast_len(backend_name, values, expr):
         assert actual.schema == expected.schema
     finally:
         connection.disconnect()
+
+
+@pytest.mark.parametrize(
+    "include_measurements", [True, False], ids=["mixed", "no-floats"]
+)
+@pytest.mark.parametrize("replacement", [0, 0.25], ids=["int", "float"])
+def test_fill_nan_preserves_other_values(include_measurements, replacement):
+    frame = pl.DataFrame(
+        {
+            "id": [1, 2, 3, 4],
+            "label": ["a", None, "b", "a"],
+            "eligible": [True, False, None, True],
+        }
+    )
+    if include_measurements:
+        frame = frame.with_columns(
+            pl.Series("score", [1.0, float("nan"), None, float("inf")]),
+            pl.Series("weight", [float("nan"), 2.0, float("-inf"), None]),
+        )
+    expected = frame.lazy().fill_nan(replacement).collect()
+    backend = ibis.duckdb
+    connection = get_connection(frame, table_name="fill_nan", backend=backend)
+    try:
+        lf = scan_database(connection, "fill_nan").fill_nan(replacement)
+        table = convert_polars_to_ibis(lf, "fill_nan", backend=backend)
+        actual = connection.to_polars(table).sort("id")
+        assert actual.to_dict(as_series=False) == expected.to_dict(as_series=False)
+        assert actual.schema == expected.schema
+    finally:
+        connection.disconnect()
+
+
+def test_fill_nan_rejects_an_unsupported_backend(monkeypatch):
+    backend = ibis.duckdb
+    connection = get_connection(
+        pl.DataFrame({"score": [1.0, float("nan")]}),
+        table_name="fill_nan",
+        backend=backend,
+    )
+    try:
+        supports = backend.has_operation
+        monkeypatch.setattr(
+            backend,
+            "has_operation",
+            lambda operation: (
+                operation is not ibis.expr.operations.IsNan and supports(operation)
+            ),
+        )
+        lf = scan_database(connection, "fill_nan").fill_nan(0)
+        with pytest.raises(NotImplementedError, match="does not support fill_nan"):
+            convert_polars_to_ibis(lf, "fill_nan", backend=backend)
+    finally:
+        connection.disconnect()

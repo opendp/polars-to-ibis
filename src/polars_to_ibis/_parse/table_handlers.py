@@ -645,16 +645,25 @@ def handle_map_function(
             assert_no_extras(extras_1, extras_2)
         case {"function": {"FillNan": fill_nan_expr, **extras_1}, **extras_2}:
             assert_no_extras(extras_1, extras_2)
-            fill_nan_value = polars_expr_to_ibis_value(fill_nan_expr)
-            if not backend.has_operation(ibis.expr.operations.IsNan):
+            float_columns = [
+                name
+                for name, dtype in input_table.schema().items()
+                if dtype.is_floating()
+            ]
+            if not float_columns:
                 return input_table
-            # No ibis "fill_nan()", so we do it by hand:
-            return input_table.select(
+            if not backend.has_operation(ibis.expr.operations.IsNan):
+                # SQLite stores NaN as NULL, so the original NaNs cannot be recovered.
+                if backend.name == "sqlite":
+                    return input_table
+                raise NotImplementedError(f"{backend.name} does not support fill_nan")
+            fill_nan_value = polars_expr_to_ibis_value(fill_nan_expr)
+            return input_table.mutate(
                 **{
                     col: input_table[col]
                     .isnan()  # type: ignore
                     .ifelse(fill_nan_value, input_table[col])
-                    for col in input_table.columns
+                    for col in float_columns
                 }
             )
         case _:
